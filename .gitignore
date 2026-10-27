@@ -1,0 +1,25 @@
+# Python build and runtime artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Tool caches and local coverage output
+.coverage
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+htmlcov/
+
+# Workspace-only research and validation artifacts
+/CAUSAL_ANALYSIS.md
+/SOURCE_INTERFACE_AUDIT.md
+/collect_provenance.py
+/experiments/
+/results/
+/summarize_*.py
+/validate_*.py
+/validation_*.json

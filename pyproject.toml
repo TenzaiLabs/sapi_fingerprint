@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "php-sapi-fingerprint"
+version = "0.1.0"
+description = "Fail-closed HTTP fingerprint for embedded mod_php and external PHP FastCGI"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Internet :: WWW/HTTP",
+]
+
+[project.scripts]
+sapi-fingerprint = "sapi_fingerprint.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+packages = ["sapi_fingerprint"]
+
+[tool.setuptools.package-data]
+sapi_fingerprint = ["py.typed"]
