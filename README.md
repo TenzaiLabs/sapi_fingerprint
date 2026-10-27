@@ -149,11 +149,17 @@ Reverse proxies and CDNs can buffer or reframe a request and synthesize a
 length. That erases the framing discriminator. The package then returns
 `unknown`; a client-side CONNECT proxy does not bypass an origin-facing CDN.
 
+See [Detection flow](DETECTION_FLOW.md) for the complete decision tree,
+classification predicates, frontend-hint phase, and fail-closed boundaries.
+
 ## Limitations
 
 - The endpoint must execute PHP and accept the probe requests.
-- Patched parsers, unsupported memory limits, request-size limits, WAF rules,
-  buffering, error rewriting, and timeouts can remove or imitate observations.
+- A security-patched PHP can still reach its memory limit safely; patch status
+  alone does not determine whether a pressure profile produces a transition.
+- Profiles that do not cross the configured memory limit, request-size limits,
+  WAF rules, buffering, error rewriting, and timeouts can remove or imitate
+  observations.
 - Frontend attribution describes compatible default behavior, not an
   unforgeable product identity.
 - External FastCGI maps to PHP-FPM in the supported contract, but another
