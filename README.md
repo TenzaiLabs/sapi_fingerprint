@@ -149,33 +149,6 @@ Reverse proxies and CDNs can buffer or reframe a request and synthesize a
 length. That erases the framing discriminator. The package then returns
 `unknown`; a client-side CONNECT proxy does not bypass an origin-facing CDN.
 
-## Optional PHP version identity
-
-Version classification is deliberately separate from URL-only topology
-detection. If another authorized primitive has authenticated readable,
-non-writable PHP mapping bytes, the package can identify their compiled PHP
-major.minor:
-
-```python
-from sapi_fingerprint import DisclosedRegion, classify_php_major_minor
-
-identity = classify_php_major_minor(
-    [
-        DisclosedRegion(
-            runtime_address=address,
-            data=disclosed_bytes,
-            readable=True,
-            writable=False,
-        )
-    ]
-)
-
-print(identity.php_major_minor)
-```
-
-The parser does not acquire the disclosure, resolve code addresses, or locate
-execution targets. Missing or conflicting identities return `unknown`.
-
 ## Limitations
 
 - The endpoint must execute PHP and accept the probe requests.

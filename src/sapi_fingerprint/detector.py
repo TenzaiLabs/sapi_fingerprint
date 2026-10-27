@@ -8,11 +8,10 @@ stable no-transition can escalate to a bounded retained-MIME-header profile
 for the measured 512 MiB configuration.  A narrowly calibrated same-connection
 lifecycle witness handles one otherwise ambiguous PHP 8.2 configuration.
 
-The public ``fpm`` label matches the requested validation matrix.  HTTP proves
-an external FastCGI boundary; the supported target contract maps that boundary
-to PHP-FPM, while arbitrary deployments could use another manager.  This
-module does not inspect ordinary product headers, count workers, acquire a
-memory disclosure, or resolve execution targets.
+The public ``fpm`` label is the operational contract.  HTTP proves an external
+FastCGI boundary; supported deployments map that boundary to PHP-FPM, while an
+arbitrary deployment could use another manager.  This module does not inspect
+ordinary product headers, count workers, or resolve execution targets.
 """
 
 from __future__ import annotations
@@ -1259,12 +1258,6 @@ def _topology_observation(
             "to PHP-FPM; HTTP alone does not name an arbitrary FastCGI manager"
             if classification == "fpm"
             else None
-        ),
-        "php_major_minor": "unknown",
-        "php_version_evidence": (
-            "not collected by this URL-only stage; a later stage can pass "
-            "authenticated read-only PHP mapping bytes to "
-            "classify_php_major_minor()"
         ),
         "ordinary_product_headers_used": False,
     }

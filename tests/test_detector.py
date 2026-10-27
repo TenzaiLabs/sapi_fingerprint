@@ -333,7 +333,6 @@ class DetectorTest(unittest.TestCase):
         self.assertEqual(report.classification, "fpm")
         self.assertEqual([item.candidate for item in report.attempts], ["fpm", "fpm"])
         self.assertEqual(report.topology["frontend"], "apache")
-        self.assertEqual(report.topology["php_major_minor"], "unknown")
 
     def test_caddy_unknown_length_rejection_preserves_fastcgi_signal(self) -> None:
         _FingerprintHandler.mode = "caddy_fastcgi"
