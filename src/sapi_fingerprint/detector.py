@@ -1,12 +1,12 @@
 """Conservatively fingerprint embedded mod_php versus external FastCGI.
 
-The generic probe drives vulnerable PHP multipart startup into request-memory
-exhaustion with deeply nested empty-file controls.  Equal-size controls and
+The generic probe drives PHP multipart startup to its request-memory limit with
+deeply nested empty-file controls.  Equal-size controls and
 fixed-length versus chunked framing expose whether PHP reads Apache's decoded
 input stream directly or is bounded by FastCGI ``CONTENT_LENGTH``.  A clean,
 stable no-transition can escalate to a bounded retained-MIME-header profile
 for the measured 512 MiB configuration.  A narrowly calibrated same-connection
-lifecycle witness handles one otherwise ambiguous PHP 8.2 configuration.
+close check handles one otherwise ambiguous PHP 8.2 configuration.
 
 The public ``fpm`` label is the operational contract.  HTTP proves an external
 FastCGI boundary; supported deployments map that boundary to PHP-FPM, while an
@@ -78,7 +78,7 @@ class ExchangeObservation:
 
 @dataclass(frozen=True)
 class LifecycleObservation:
-    """Optional same-connection PHP 8.2 stale-session lifecycle witness."""
+    """Optional PHP 8.2 same-connection close check."""
 
     profile: str
     control_consumer: ExchangeObservation
@@ -937,7 +937,7 @@ def _candidate(
         or pressure.response_body_sha256 != chunked_pressure.response_body_sha256
     )
     if pressure.status == 500 and pressure.http_version == "HTTP/1.0":
-        return "modphp", "startup OOM returned an in-process HTTP 500"
+        return "modphp", "pressure produced the embedded-handler HTTP/1.0 500 shape"
     if (
         fixed_transition
         and framing_diverged
@@ -957,15 +957,16 @@ def _candidate(
     ):
         return (
             "fpm",
-            "fixed-length pressure reached PHP, but the large chunked body was "
-            "not exposed through the default FastCGI CONTENT_LENGTH contract",
+            "fixed-length pressure produced a recognized transition while the "
+            "chunked pair did not; this matches an external FastCGI "
+            "CONTENT_LENGTH boundary",
         )
     if fixed_transition and chunked_transition:
         return (
             "unknown",
-            "both fixed-length and chunked bodies reached PHP; this is consistent "
-            "with mod_php but also with a FastCGI frontend that synthesizes "
-            "CONTENT_LENGTH",
+            "both fixed-length and chunked pressure produced transitions; this "
+            "is consistent with embedded mod_php or a FastCGI frontend that "
+            "synthesizes CONTENT_LENGTH",
         )
     if pressure.core_memory_fatal and not control.core_memory_fatal:
         return (
@@ -1166,7 +1167,7 @@ def _php82_lifecycle_probe(
         candidate: Classification = "modphp"
         reason = (
             "the PHP 8.2 startup OOM preserved stale PHP session state in the "
-            "same HTTP handler process; the bounded cleanup witness then closed "
+            "same HTTP handler process; the bounded cleanup request then closed "
             "that connection while the frontend recovered"
         )
     elif not control_ok:
@@ -1178,8 +1179,8 @@ def _php82_lifecycle_probe(
     elif consumer.status is not None and consumer.response_complete:
         candidate = "unknown"
         reason = (
-            "the follow-up completed after the producer; stale PHP state was not "
-            "retained in the frontend process"
+            "the follow-up completed after the producer, so the required "
+            "same-process stale-state effect was absent"
         )
     else:
         candidate = "unknown"
@@ -1236,8 +1237,8 @@ def _topology_observation(
         if frontend == "caddy":
             frontend_reason = (
                 "paired chunked control and pressure received complete 411 "
-                "responses while fixed-length pressure reached PHP; this matches "
-                "Caddy's default unknown-length FastCGI rejection"
+                "responses while fixed-length pressure produced a transition; "
+                "this matches Caddy's default unknown-length FastCGI rejection"
             )
         else:
             frontend_reason = (
@@ -1493,7 +1494,7 @@ def observe_sapi(
     attempts: list[AttemptObservation] = []
     profile_observations: list[dict[str, object]] = []
     classification: Classification = "unknown"
-    reason = "no stable proven lifecycle signature was observed"
+    reason = "no stable classification predicate matched"
     decisive_attempts: tuple[AttemptObservation, ...] = ()
     for profile_index, profile in enumerate(_PRESSURE_PROFILES):
         profile_attempts, body_bytes = _probe_pressure_profile(
@@ -1511,13 +1512,15 @@ def observe_sapi(
         candidates = {attempt.candidate for attempt in profile_attempts}
         if len(candidates) == 1 and "unknown" not in candidates:
             classification = profile_attempts[0].candidate
-            reason = (
-                f"all {retries} attempts using {profile.name} produced the "
-                f"{classification} lifecycle signature"
+            label = (
+                "embedded mod_php"
+                if classification == "modphp"
+                else "external FastCGI"
             )
+            reason = f"all {retries} attempts using {profile.name} matched {label}"
             profile_outcome = classification
         elif len(candidates) > 1:
-            reason = f"{profile.name} produced contradictory lifecycle signatures"
+            reason = f"{profile.name} produced conflicting classifications"
             profile_outcome = "contradictory"
         else:
             profile_outcome = "unknown"

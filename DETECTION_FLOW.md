@@ -1,110 +1,71 @@
 # Detection flow
 
-This document describes the decision implemented by `observe_sapi()`. The
-classifier uses response behavior only. Ordinary product headers, application
-names, worker counts, process inspection, and server-side access are not
-classification inputs.
+`observe_sapi()` classifies response behavior, not product headers. It records
+`fpm` more precisely as `php_attachment: external-fastcgi` because HTTP cannot
+name an arbitrary FastCGI process manager.
 
-The public result is `modphp`, `fpm`, or `unknown`. In machine observations,
-`fpm` is recorded more precisely as `php_attachment: external-fastcgi`.
-
-## Decision tree
+## Decision
 
 ```mermaid
 flowchart TD
-    A[Authorized URL known to execute PHP] --> B[Baseline GET]
-    B -->|missing, incomplete, or unhealthy| U[unknown]
-    B -->|healthy| C[Choose bounded pressure profile]
-    C --> D[Build equal-size control and pressure bodies]
-    D --> E[Send fixed-length and chunked pairs]
-    E --> F[Send postflight GET]
-    F -->|not equivalent to healthy baseline| U
-    F -->|healthy| G{All required responses complete?}
-    G -->|no| U
-    G -->|yes| H{Fixed pressure differs from its control by a recognized transition?}
-
-    H -->|no| I{Stable clean result and another bounded profile available?}
-    I -->|yes| C
-    I -->|no| U
-
-    H -->|yes| J{Fixed pressure is in-process HTTP/1.0 500?}
-    J -->|yes| M[modphp]
-    J -->|no| K{Chunked pair shows no PHP pressure transition?}
-    K -->|yes; ordinary response or equivalent complete rejection| X[external FastCGI]
-    K -->|no| L{Both framings show a PHP pressure transition?}
-    L -->|no| U
-    L -->|yes| N{Exact same-connection lifecycle profile eligible?}
-    N -->|no| U
-    N -->|yes| O[Producer plus cleanup on one connection]
-    O -->|exact peer close and independent recovery healthy| M
-    O -->|follow-up completes, mismatch, or instability| U
-
-    X --> P[Public result: fpm]
-    P --> Q{Frontend-compatible default behavior}
-    Q -->|paired chunked 411| QC[Caddy-compatible]
-    Q -->|headerless upstream maps to 502| QN[nginx-compatible]
-    Q -->|empty success or Apache-style mapping| QA[Apache-compatible]
-    Q -->|mixed or rewritten| QU[frontend unknown]
-
-    M --> MA[frontend Apache; embedded apache2handler]
+    A[Authorized PHP URL] --> B[Healthy baseline GET?]
+    B -->|no| U[unknown]
+    B -->|yes| C[Run matched fixed-length and chunked control/pressure attempts]
+    C --> D[Complete responses and healthy postflight?]
+    D -->|no| U
+    D -->|yes| E{Fixed-length pressure transition?}
+    E -->|no; clean and next bounded profile available| C
+    E -->|no; cannot escalate| U
+    E -->|yes| F{Pressure-specific HTTP/1.0 500?}
+    F -->|yes| M[Candidate: modphp]
+    F -->|no| G{Chunked pair avoids the pressure transition?}
+    G -->|yes; ordinary or equivalent complete response| X[Candidate: external FastCGI]
+    G -->|no| H{Exact PHP 8.2 same-connection close check passes?}
+    H -->|yes| M
+    H -->|no| U
+    M --> R{Every retry agrees?}
+    X --> R
+    R -->|no| U
+    R -->|modphp| MA[modphp; Apache embedded handler]
+    R -->|external FastCGI| P[fpm; infer a frontend hint]
+    P -->|paired chunked 411| PC[Caddy-compatible]
+    P -->|headerless failure becomes 502| PN[nginx-compatible]
+    P -->|empty success or Apache-style mapping| PA[Apache-compatible]
+    P -->|mixed or rewritten| PU[frontend unknown]
 ```
 
-The diagram is logical rather than a promise about request order. A profile may
-send the chunked pair first, or omit a large chunked request after an already
-conclusive embedded result.
+A profile may send the chunked pair first or omit it after an already decisive
+embedded response. The diagram shows decisions, not wire order.
 
-## Required evidence
+## Evidence and inference
 
-| Decision | Required observations |
+The report directly records HTTP version, status, completeness, body size and
+digest, transport errors, and postflight health. From those observations it
+infers:
+
+| Result | Minimum inference predicate |
 | --- | --- |
-| Healthy target | Complete baseline and equivalent postflight responses |
-| Pressure transition | Equal-size control is healthy while pressure produces a recognized 500, gateway failure, or empty-response transition |
-| External FastCGI | Fixed-length pressure transitions, while the chunked pair does not expose the pressure to PHP |
-| Caddy-compatible hint | Chunked control and pressure receive the same complete 411 after fixed-length pressure proves the PHP path |
-| Embedded mod_php | In-process HTTP/1.0 500, or the exact calibrated same-connection lifecycle witness |
-| Decisive result | Every retry for the selected profile produces the same non-`unknown` classification |
+| `modphp` | Pressure-specific HTTP/1.0 500, or the calibrated producer followed by an exact same-connection close and healthy recovery |
+| `fpm` | Fixed-length pressure transitions while the chunked pair does not, matching an external FastCGI `CONTENT_LENGTH` boundary |
+| Caddy-compatible | The chunked control and pressure receive the same complete 411 after the fixed-length transition |
+| `unknown` | Missing, unhealthy, contradictory, normalized, or unsupported observations |
 
-Any missing response, unhealthy control, failed postflight, contradictory retry,
-or unsupported response shape returns `unknown`.
+The detector does not claim that a transition is an OOM unless the response
+contains the recognized fatal text. It does not treat a frontend hint as an
+unforgeable product identity.
 
-## Memory pressure versus vulnerability status
+## Boundaries
 
-The detector requires a bounded PHP-side transition, currently produced by
-request-memory pressure. That is not the same as requiring an unpatched PHP
-security vulnerability.
+The pressure profiles can cross PHP's request-memory limit on patched or
+unpatched releases. A security patch can make OOM handling safe without making
+memory exhaustion impossible. The detector does not attempt corruption,
+disclosure, address resolution, or execution, but a successful probe can still
+retire a PHP-FPM worker or Apache child.
 
-A patched PHP can still enforce `memory_limit`, terminate a request or worker
-safely, and expose an HTTP transition. Security patches can remove unsafe
-post-OOM behavior without making memory exhaustion impossible. The classifier
-does not attempt corruption, disclosure, address resolution, or execution.
+An origin-facing proxy or CDN can buffer a chunked request and synthesize a
+length. Both framings may then transition, which returns `unknown`. A
+client-side CONNECT proxy preserves bytes to the public endpoint; it does not
+bypass an intermediary that terminates HTTP before the origin.
 
-The practical dependency is therefore:
-
-```text
-profile crosses the target's request-memory limit
-    + framing changes whether PHP receives that profile
-    + responses and recovery satisfy the controls
-```
-
-If the selected profiles do not cross the target's limit, the result remains
-`unknown`. A successful probe is still disruptive and can retire a PHP-FPM
-worker or Apache child, even when PHP is fully patched.
-
-## Reverse proxies and CDNs
-
-An origin-facing intermediary can buffer a chunked request and synthesize a
-length. Both framings may then reach PHP and produce the same transition. That
-is intentionally classified as `unknown`, because it is consistent with either
-embedded PHP or normalized FastCGI traffic.
-
-A client-side CONNECT proxy preserves the bytes sent to the public endpoint; it
-does not bypass a CDN or reverse proxy that terminates HTTP before the origin.
-
-## Frontend hints are secondary
-
-Frontend attribution happens only after backend-interface classification.
-Caddy, nginx, and Apache hints describe behavior compatible with their default
-interfaces. Custom error pages, buffering, parameter rewriting, WAF rules, and
-other intermediaries can hide or imitate those responses. When frontend hints
-conflict, the backend can remain `external-fastcgi` while the frontend is
-reported as `unknown`.
+Frontend hints are secondary. Buffering, custom FastCGI parameters, WAF rules,
+and error rewriting can hide or imitate their default response shapes.

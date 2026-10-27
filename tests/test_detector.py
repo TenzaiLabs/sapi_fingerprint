@@ -478,7 +478,7 @@ class DetectorTest(unittest.TestCase):
         _FingerprintHandler.mode = "contradictory"
         report = detector.observe_sapi(self.url, retries=2, proxy="", timeout=5)
         self.assertEqual(report.classification, "unknown")
-        self.assertIn("contradictory", report.reason)
+        self.assertIn("conflicting", report.reason)
 
     def test_invalid_target_is_rejected_before_network_use(self) -> None:
         with self.assertRaisesRegex(detector.FingerprintError, "scheme"):

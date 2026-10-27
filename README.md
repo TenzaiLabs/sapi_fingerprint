@@ -123,7 +123,7 @@ Network failures are normally retained in the report and lead to `unknown`.
 - the healthy baseline;
 - every control, pressure, and postflight exchange;
 - response completeness, status, size, digest, and transport errors; and
-- the pressure and lifecycle profiles that were attempted.
+- the pressure profiles and any same-connection close check that were attempted.
 
 Ordinary product headers such as `Server`, `Via`, and `X-Powered-By` are not
 classification inputs.
@@ -142,8 +142,8 @@ using both fixed-length and HTTP/1.1 chunked framing:
 
 The fixed/chunked difference is accepted only with matched controls, complete
 responses, a healthy postflight, and agreement across retries. A narrowly
-profiled same-connection lifecycle witness handles one otherwise ambiguous
-embedded configuration.
+profiled same-connection close check handles one otherwise ambiguous embedded
+configuration.
 
 Reverse proxies and CDNs can buffer or reframe a request and synthesize a
 length. That erases the framing discriminator. The package then returns
